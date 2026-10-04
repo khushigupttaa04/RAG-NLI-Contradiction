@@ -1,0 +1,15 @@
+
+# Raw dataset is too big for GitHub
+data/raw/
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Node
+node_modules/
