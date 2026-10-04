@@ -13,3 +13,9 @@ venv/
 
 # Node
 node_modules/
+# Add these lines to the end of .gitignore (model weights are too big for git)
+*.safetensors
+*.bin
+*.pt
+nli/models/
+nli/checkpoints/

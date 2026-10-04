@@ -1,0 +1,6 @@
+# Scripts, RAG and local work (the API has its own api/requirements.txt)
+-r api/requirements.txt
+pandas
+requests
+sentence-transformers
+qdrant-client
