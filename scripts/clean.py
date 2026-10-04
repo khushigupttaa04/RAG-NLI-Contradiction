@@ -16,7 +16,7 @@ SELECTED = [
     "Ro Khanna", "Alexandria Ocasio-Cortez", "Josh Gottheimer", "Ilhan Omar",
 ]
 
-URL_RE = re.compile(r"https?://\S+")
+URL_RE = re.compile(r"https?:/+\S+")
 SPACE_RE = re.compile(r"\s+")
 
 
