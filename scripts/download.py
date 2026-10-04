@@ -11,12 +11,12 @@ os.makedirs(OUT, exist_ok=True)
 d = start
 while d <= end:
     path = f"{OUT}/{d}.json"
-    if not os.path.exists(path):            # skip files already downloaded
+    if not os.path.exists(path):
         r = requests.get(BASE.format(d))
         if r.status_code == 200:
             open(path, "wb").write(r.content)
             print("ok  ", d)
         else:
             print("miss", d, r.status_code)
-        time.sleep(0.5)                     # be polite to GitHub
+        time.sleep(0.5)
     d += timedelta(days=1)
