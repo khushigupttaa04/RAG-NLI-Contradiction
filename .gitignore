@@ -19,3 +19,4 @@ node_modules/
 *.pt
 nli/models/
 nli/checkpoints/
+data/processed/statements_2017_2022.csv
