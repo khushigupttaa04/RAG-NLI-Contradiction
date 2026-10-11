@@ -15,7 +15,7 @@ confidence score (NLI). Flagged pairs are shown side by side for a human to judg
 | 1. Ingestion pipeline | 1–4 | ✅ Done: replay → n8n → FastAPI → Postgres, tested and duplicate-safe |
 | 2a. Data | 5 | ✅ 358,636 cleaned statements, 24 profiles, 2017–2022 |
 | 2b. Retrieval (RAG) | 5–8 | 🟡 2020 data indexed in Qdrant; earlier-only filtering in progress |
-| 2c. NLI model | 5–8 | 🟡 Own model trained on MNLI (85.7%); hard-negative training next |
+| 2c. NLI model | 5–8 | ✅ Own model: MNLI 85.7%, then hard negatives cut false contradictions 35% → 2% |
 | 2d. Feasibility study | 5 | ✅ Done: see [findings](#key-findings) |
 | 3. Dashboard | 9–11 | ⬜ |
 | 4. Evaluation + packaging | 12–13 | ⬜ |
@@ -86,9 +86,10 @@ tweets, filtered tweets, and 2017–2022 pairs ≥ 180 days apart
 describe the same event, so "on show A at 8 PM" vs "on show B at 9 PM", two different
 court rulings, or changed facts are labelled contradiction, often with ~1.0 confidence.
 
-**3. Our own model inherits this.** DeBERTa-v3-small fine-tuned on 100k MNLI pairs reaches
-**85.7%** on MNLI but labels same-template and unrelated tweets as contradiction
-([details](nli/README.md)). Next: hard-negative training on our own data.
+**3. Our own model inherits this, and hard negatives fix it.** DeBERTa-v3-small fine-tuned on
+100k MNLI pairs reaches **85.7%** on MNLI but calls 35% of neutral tweet pairs contradictions.
+Fine-tuning on 2,866 hard negatives from our own data cuts this to **2.0%** on unseen profiles,
+while still catching **100%** of 50 test contradictions ([details](nli/README.md)).
 
 **Evaluation plan (pending mentor approval):** injected contradictions with known answers
 (precision/recall), false-alarm rate on real tweets, and hand-collected PolitiFact
