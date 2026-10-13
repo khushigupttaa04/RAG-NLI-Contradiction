@@ -16,13 +16,16 @@ What changed (per Khushi's review):
 
 import argparse
 import os
+import sys
 import time
+from pathlib import Path
 from datetime import datetime, timezone
 
 import psycopg2
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
+    PointIdsList,
     Distance,
     FieldCondition,
     Filter,
@@ -34,6 +37,9 @@ from qdrant_client.models import (
     VectorParams,
 )
 from sentence_transformers import SentenceTransformer
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from shared.claim_filter import is_claim  # noqa: E402
 
 load_dotenv()
 
@@ -50,12 +56,6 @@ PG_CONN = dict(
 
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
 qdrant = QdrantClient(host="localhost", port=6333, timeout=180)
-
-
-def is_claim(text: str) -> bool:
-    # TODO: paste Khushi's is_claim logic from the feasibility notebook here.
-    # Until then everything is treated as a claim (nothing is dropped).
-    return True
 
 
 def to_ts(posted_at) -> int:
@@ -108,10 +108,19 @@ def build_index(limit=None, force=False):
     rows = fetch_statements(limit)
     print(f"Fetched {len(rows)} statements from Postgres")
 
-    rows = [r for r in rows if is_claim(r[3])]
-    print(f"{len(rows)} statements kept after claim filter")
+    total = len(rows)
+    kept = [r for r in rows if is_claim(r[3])]
+    dropped_ids = [int(r[0]) for r in rows if not is_claim(r[3])]
+    rows = kept
+    print(f"Claim filter: kept {len(kept)} of {total} ({100 * len(kept) / max(total, 1):.1f}%), dropped {len(dropped_ids)}")
 
     ensure_collection()
+
+    # remove non-claims that an earlier run already put in Qdrant (no re-embedding needed)
+    for j in range(0, len(dropped_ids), 1000):
+        qdrant.delete(COLLECTION, points_selector=PointIdsList(points=dropped_ids[j : j + 1000]))
+    if dropped_ids:
+        print(f"Removed up to {len(dropped_ids)} non-claim points from Qdrant")
 
     for i in range(0, len(rows), BATCH_SIZE):
         batch = rows[i : i + BATCH_SIZE]
