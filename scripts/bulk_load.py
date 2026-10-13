@@ -12,8 +12,10 @@ import os
 
 import pandas as pd
 import psycopg2
+from dotenv import load_dotenv
 from psycopg2.extras import execute_values
 
+load_dotenv()
 ap = argparse.ArgumentParser()
 ap.add_argument("--file", required=True)
 args = ap.parse_args()
