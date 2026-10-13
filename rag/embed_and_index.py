@@ -16,6 +16,7 @@ What changed (per Khushi's review):
 
 import argparse
 import os
+import time
 from datetime import datetime, timezone
 
 import psycopg2
@@ -48,7 +49,7 @@ PG_CONN = dict(
 )
 
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
-qdrant = QdrantClient(host="localhost", port=6333)
+qdrant = QdrantClient(host="localhost", port=6333, timeout=180)
 
 
 def is_claim(text: str) -> bool:
@@ -90,7 +91,20 @@ def ensure_collection():
     qdrant.create_payload_index(COLLECTION, "posted_at_ts", PayloadSchemaType.INTEGER)
 
 
-def build_index(limit=None):
+def upsert_with_retry(points, tries=5):
+    for attempt in range(1, tries + 1):
+        try:
+            qdrant.upsert(collection_name=COLLECTION, points=points)
+            return
+        except Exception as e:
+            if attempt == tries:
+                raise
+            wait = 10 * attempt
+            print(f"upsert failed ({type(e).__name__}); retry {attempt}/{tries - 1} in {wait}s")
+            time.sleep(wait)
+
+
+def build_index(limit=None, force=False):
     rows = fetch_statements(limit)
     print(f"Fetched {len(rows)} statements from Postgres")
 
@@ -101,6 +115,20 @@ def build_index(limit=None):
 
     for i in range(0, len(rows), BATCH_SIZE):
         batch = rows[i : i + BATCH_SIZE]
+        if not force:
+            # resume: skip points already in Qdrant (ids are stable)
+            found = qdrant.retrieve(
+                COLLECTION,
+                ids=[int(r[0]) for r in batch],
+                with_payload=False,
+                with_vectors=False,
+            )
+            have = {p.id for p in found}
+            batch = [r for r in batch if int(r[0]) not in have]
+            if not batch:
+                if (i // BATCH_SIZE) % 40 == 0:
+                    print(f"Already indexed, skipping {i}/{len(rows)}")
+                continue
         embeddings = embedder.encode([r[3] for r in batch], show_progress_bar=False)
         points = [
             PointStruct(
@@ -116,7 +144,7 @@ def build_index(limit=None):
             )
             for (source_id, profile_id, posted_at, text), emb in zip(batch, embeddings)
         ]
-        qdrant.upsert(collection_name=COLLECTION, points=points)
+        upsert_with_retry(points)
         print(f"Indexed {i + len(batch)}/{len(rows)}")
 
     print("Done indexing all statements into Qdrant.")
@@ -151,5 +179,6 @@ def retrieve(profile_id, query_text, before_ts, top_k=5, exclude_source_id=None)
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None, help="index only N rows (testing)")
+    ap.add_argument("--force", action="store_true", help="re-embed even if already indexed")
     args = ap.parse_args()
-    build_index(args.limit)
+    build_index(args.limit, args.force)
