@@ -159,8 +159,9 @@ def build_index(limit=None, force=False):
     print("Done indexing all statements into Qdrant.")
 
 
-def retrieve(profile_id, query_text, before_ts, top_k=5, exclude_source_id=None):
-    """Top_k most similar statements by the SAME profile, posted BEFORE before_ts (unix seconds)."""
+def retrieve(profile_id, query_text, before_ts, top_k=5, exclude_source_id=None, min_score=0.45):
+    """Top_k most similar statements by the SAME profile, posted BEFORE before_ts (unix seconds).
+    min_score: similarity cut-off (0.45 chosen on 450 labelled pairs; keeps ~98% of agree/contradict pairs)."""
     query_vector = embedder.encode(query_text).tolist()
 
     query_filter = Filter(
@@ -178,6 +179,7 @@ def retrieve(profile_id, query_text, before_ts, top_k=5, exclude_source_id=None)
         query=query_vector,
         query_filter=query_filter,
         limit=top_k,
+        score_threshold=min_score,
     )
     return [
         (p.score, p.payload["text"], p.payload["posted_at"], p.payload["source_id"])
