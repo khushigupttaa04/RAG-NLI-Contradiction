@@ -1,17 +1,11 @@
 """
-RAG indexing + retrieval (Priya).
+Bulk indexing of ALL statements from Postgres into Qdrant (Priya).
+retrieve() and the Qdrant/model helpers now live in rag/store.py (shared with the API).
 
 Run from the project root, venv active, docker compose up:
-    python rag/embed_and_index.py              # index everything
+    python rag/embed_and_index.py              # index everything (skips what is already indexed)
     python rag/embed_and_index.py --limit 2000 # quick test on 2000 rows
-
-What changed (per Khushi's review):
-  1. posted_at_ts (int) stored in payload -> earlier-only filter
-  2. stable point id = int(source_id) -> re-runs and /ingest never clash
-  3. payload indexes on profile_id and posted_at_ts -> fast filtered search
-  4. no recreate_collection / search (deprecated) -> collection_exists, create_collection, query_points
-  5. exclude_source_id is part of the filter (must_not HasId), so top_k is always full
-  6. is_claim filter hook so greetings/promos are not indexed
+    python rag/embed_and_index.py --force      # re-embed even if already indexed
 """
 
 import argparse
@@ -19,31 +13,25 @@ import os
 import sys
 import time
 from pathlib import Path
-from datetime import datetime, timezone
 
 import psycopg2
 from dotenv import load_dotenv
-from qdrant_client import QdrantClient
-from qdrant_client.models import (
-    PointIdsList,
-    Distance,
-    FieldCondition,
-    Filter,
-    HasIdCondition,
-    MatchValue,
-    PayloadSchemaType,
-    PointStruct,
-    Range,
-    VectorParams,
-)
-from sentence_transformers import SentenceTransformer
+from qdrant_client.models import PointIdsList, PointStruct
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# retrieve and to_ts are re-exported here so older code (`from rag.embed_and_index import retrieve`) keeps working
+from rag.store import (  # noqa: E402,F401
+    COLLECTION,
+    ensure_collection,
+    get_client,
+    get_model,
+    retrieve,
+    to_ts,
+)
 from shared.claim_filter import is_claim  # noqa: E402
 
 load_dotenv()
 
-COLLECTION = "statements"
 BATCH_SIZE = 256
 
 PG_CONN = dict(
@@ -54,17 +42,8 @@ PG_CONN = dict(
     password=os.environ.get("POSTGRES_PASSWORD", "sg_user"),
 )
 
-embedder = SentenceTransformer("all-MiniLM-L6-v2")
-qdrant = QdrantClient(host="localhost", port=6333, timeout=180)
-
-
-def to_ts(posted_at) -> int:
-    """posted_at (datetime or ISO string) -> unix seconds, UTC."""
-    if isinstance(posted_at, str):
-        posted_at = datetime.fromisoformat(posted_at.replace("Z", "+00:00"))
-    if posted_at.tzinfo is None:
-        posted_at = posted_at.replace(tzinfo=timezone.utc)
-    return int(posted_at.timestamp())
+embedder = get_model()
+qdrant = get_client(host="localhost", port=6333)  # local runs always use localhost
 
 
 def fetch_statements(limit=None):
@@ -78,17 +57,6 @@ def fetch_statements(limit=None):
     cur.close()
     conn.close()
     return rows
-
-
-def ensure_collection():
-    if not qdrant.collection_exists(COLLECTION):
-        qdrant.create_collection(
-            collection_name=COLLECTION,
-            vectors_config=VectorParams(size=384, distance=Distance.COSINE),
-        )
-    # safe to call repeatedly
-    qdrant.create_payload_index(COLLECTION, "profile_id", PayloadSchemaType.KEYWORD)
-    qdrant.create_payload_index(COLLECTION, "posted_at_ts", PayloadSchemaType.INTEGER)
 
 
 def upsert_with_retry(points, tries=5):
@@ -157,34 +125,6 @@ def build_index(limit=None, force=False):
         print(f"Indexed {i + len(batch)}/{len(rows)}")
 
     print("Done indexing all statements into Qdrant.")
-
-
-def retrieve(profile_id, query_text, before_ts, top_k=5, exclude_source_id=None, min_score=0.45):
-    """Top_k most similar statements by the SAME profile, posted BEFORE before_ts (unix seconds).
-    min_score: similarity cut-off (0.45 chosen on 450 labelled pairs; keeps ~98% of agree/contradict pairs)."""
-    query_vector = embedder.encode(query_text).tolist()
-
-    query_filter = Filter(
-        must=[
-            FieldCondition(key="profile_id", match=MatchValue(value=profile_id)),
-            FieldCondition(key="posted_at_ts", range=Range(lt=int(before_ts))),
-        ],
-        must_not=(
-            [HasIdCondition(has_id=[int(exclude_source_id)])] if exclude_source_id else None
-        ),
-    )
-
-    response = qdrant.query_points(
-        collection_name=COLLECTION,
-        query=query_vector,
-        query_filter=query_filter,
-        limit=top_k,
-        score_threshold=min_score,
-    )
-    return [
-        (p.score, p.payload["text"], p.payload["posted_at"], p.payload["source_id"])
-        for p in response.points
-    ]
 
 
 if __name__ == "__main__":
