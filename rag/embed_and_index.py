@@ -1,77 +1,120 @@
 """
-Week 5 (Priya/RAG): Embed all statements and store them in Qdrant.
+RAG indexing + retrieval (Priya).
 
-Run from inside your activated venv, with docker compose up already running:
-    python rag/embed_and_index.py
+Run from the project root, venv active, docker compose up:
+    python rag/embed_and_index.py              # index everything
+    python rag/embed_and_index.py --limit 2000 # quick test on 2000 rows
 
-Reads from the Postgres 'statements' table (populated by the n8n ingestion
-pipeline), embeds each statement's text with MiniLM, and upserts into Qdrant
-with profile_id and posted_at as payload -- so later retrieval can be
-filtered to "same person, earlier posts only" (per project scope).
+What changed (per Khushi's review):
+  1. posted_at_ts (int) stored in payload -> earlier-only filter
+  2. stable point id = int(source_id) -> re-runs and /ingest never clash
+  3. payload indexes on profile_id and posted_at_ts -> fast filtered search
+  4. no recreate_collection / search (deprecated) -> collection_exists, create_collection, query_points
+  5. exclude_source_id is part of the filter (must_not HasId), so top_k is always full
+  6. is_claim filter hook so greetings/promos are not indexed
 """
 
+import argparse
 import os
+from datetime import datetime, timezone
+
 import psycopg2
 from dotenv import load_dotenv
-from sentence_transformers import SentenceTransformer
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    HasIdCondition,
+    MatchValue,
+    PayloadSchemaType,
+    PointStruct,
+    Range,
+    VectorParams,
+)
+from sentence_transformers import SentenceTransformer
 
 load_dotenv()
 
 COLLECTION = "statements"
 BATCH_SIZE = 256
 
-# Postgres connection -- matches docker-compose.yml (port 5433 on host, sg_user/statementguard)
 PG_CONN = dict(
     host="localhost",
     port=5433,
     dbname="statementguard",
     user="sg_user",
-    password=os.environ.get("POSTGRES_PASSWORD", "change_me"),  
+    password=os.environ.get("POSTGRES_PASSWORD", "sg_user"),
 )
 
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
 qdrant = QdrantClient(host="localhost", port=6333)
 
 
-def fetch_statements():
-    """Pull all statements from Postgres: id, profile_id, posted_at, text."""
+def is_claim(text: str) -> bool:
+    # TODO: paste Khushi's is_claim logic from the feasibility notebook here.
+    # Until then everything is treated as a claim (nothing is dropped).
+    return True
+
+
+def to_ts(posted_at) -> int:
+    """posted_at (datetime or ISO string) -> unix seconds, UTC."""
+    if isinstance(posted_at, str):
+        posted_at = datetime.fromisoformat(posted_at.replace("Z", "+00:00"))
+    if posted_at.tzinfo is None:
+        posted_at = posted_at.replace(tzinfo=timezone.utc)
+    return int(posted_at.timestamp())
+
+
+def fetch_statements(limit=None):
     conn = psycopg2.connect(**PG_CONN)
     cur = conn.cursor()
-    cur.execute("SELECT source_id, profile_id, posted_at, text FROM statements;")
+    sql = "SELECT source_id, profile_id, posted_at, text FROM statements ORDER BY posted_at"
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    cur.execute(sql)
     rows = cur.fetchall()
     cur.close()
     conn.close()
     return rows
 
 
-def build_index():
-    rows = fetch_statements()
+def ensure_collection():
+    if not qdrant.collection_exists(COLLECTION):
+        qdrant.create_collection(
+            collection_name=COLLECTION,
+            vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+        )
+    # safe to call repeatedly
+    qdrant.create_payload_index(COLLECTION, "profile_id", PayloadSchemaType.KEYWORD)
+    qdrant.create_payload_index(COLLECTION, "posted_at_ts", PayloadSchemaType.INTEGER)
+
+
+def build_index(limit=None):
+    rows = fetch_statements(limit)
     print(f"Fetched {len(rows)} statements from Postgres")
 
-    qdrant.recreate_collection(
-        collection_name=COLLECTION,
-        vectors_config=VectorParams(size=384, distance=Distance.COSINE),
-    )
+    rows = [r for r in rows if is_claim(r[3])]
+    print(f"{len(rows)} statements kept after claim filter")
+
+    ensure_collection()
 
     for i in range(0, len(rows), BATCH_SIZE):
         batch = rows[i : i + BATCH_SIZE]
-        texts = [r[3] for r in batch]
-        embeddings = embedder.encode(texts, show_progress_bar=False)
-
+        embeddings = embedder.encode([r[3] for r in batch], show_progress_bar=False)
         points = [
             PointStruct(
-                id=idx + i,
+                id=int(source_id),
                 vector=emb.tolist(),
                 payload={
-                    "source_id": source_id,
+                    "source_id": str(source_id),
                     "profile_id": profile_id,
                     "posted_at": str(posted_at),
+                    "posted_at_ts": to_ts(posted_at),
                     "text": text,
                 },
             )
-            for idx, ((source_id, profile_id, posted_at, text), emb) in enumerate(zip(batch, embeddings))
+            for (source_id, profile_id, posted_at, text), emb in zip(batch, embeddings)
         ]
         qdrant.upsert(collection_name=COLLECTION, points=points)
         print(f"Indexed {i + len(batch)}/{len(rows)}")
@@ -79,25 +122,34 @@ def build_index():
     print("Done indexing all statements into Qdrant.")
 
 
-def retrieve(profile_id: str, query_text: str, top_k: int = 5, exclude_source_id: str = None):
-    """Week 6 preview: retrieve top_k earlier statements BY THE SAME PROFILE only."""
-    from qdrant_client.models import Filter, FieldCondition, MatchValue
-
+def retrieve(profile_id, query_text, before_ts, top_k=5, exclude_source_id=None):
+    """Top_k most similar statements by the SAME profile, posted BEFORE before_ts (unix seconds)."""
     query_vector = embedder.encode(query_text).tolist()
-    must_conditions = [FieldCondition(key="profile_id", match=MatchValue(value=profile_id))]
 
-    hits = qdrant.search(
+    query_filter = Filter(
+        must=[
+            FieldCondition(key="profile_id", match=MatchValue(value=profile_id)),
+            FieldCondition(key="posted_at_ts", range=Range(lt=int(before_ts))),
+        ],
+        must_not=(
+            [HasIdCondition(has_id=[int(exclude_source_id)])] if exclude_source_id else None
+        ),
+    )
+
+    response = qdrant.query_points(
         collection_name=COLLECTION,
-        query_vector=query_vector,
-        query_filter=Filter(must=must_conditions),
+        query=query_vector,
+        query_filter=query_filter,
         limit=top_k,
     )
     return [
-        (hit.score, hit.payload["text"], hit.payload["posted_at"], hit.payload["source_id"])
-        for hit in hits
-        if hit.payload["source_id"] != exclude_source_id
+        (p.score, p.payload["text"], p.payload["posted_at"], p.payload["source_id"])
+        for p in response.points
     ]
 
 
 if __name__ == "__main__":
-    build_index()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=None, help="index only N rows (testing)")
+    args = ap.parse_args()
+    build_index(args.limit)
