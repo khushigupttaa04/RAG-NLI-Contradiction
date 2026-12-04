@@ -4,7 +4,10 @@ from datetime import datetime
 from fastapi import FastAPI
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
+import logging
+from rag.store import index_statement
 
+logger = logging.getLogger("api")
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql+psycopg://sg_user:change_me@localhost:5433/statementguard",
@@ -59,6 +62,13 @@ def ingest(s: StatementIn):
             s.model_dump(),
         )
 
-    if result.rowcount == 1:
-        return {"status": "inserted", "source_id": s.source_id}
-    return {"status": "duplicate", "source_id": s.source_id}
+    if result.rowcount != 1:
+        return {"status": "duplicate", "source_id": s.source_id}
+
+    try:
+        indexed = index_statement(s.source_id, s.profile_id, s.posted_at, s.text)
+    except Exception:
+        logger.exception("indexing failed for %s", s.source_id)
+        indexed = False
+
+    return {"status": "inserted", "source_id": s.source_id, "indexed": indexed}
