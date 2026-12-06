@@ -23,6 +23,7 @@ router = APIRouter(prefix="/profiles", tags=["profiles"])
 def get_conn():
     dsn = os.environ.get("DATABASE_URL")
     if dsn:
+        dsn = dsn.replace("postgresql+psycopg://", "postgresql://")
         return psycopg2.connect(dsn)
     return psycopg2.connect(
         host=os.environ.get("POSTGRES_HOST", "localhost"),

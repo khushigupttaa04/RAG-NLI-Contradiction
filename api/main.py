@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 import logging
 from rag.store import index_statement
+from rag.routes import router as profiles_router
 
 logger = logging.getLogger("api")
 DATABASE_URL = os.getenv(
@@ -15,7 +16,7 @@ DATABASE_URL = os.getenv(
 
 engine = create_engine(DATABASE_URL)
 app = FastAPI(title="RAG-NLI Contradiction API")
-
+app.include_router(profiles_router)
 
 class StatementIn(BaseModel):
     source_id: str
