@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rag.store import get_client, retrieve, to_ts  # noqa: E402
 
 load_dotenv()
-IN = Path("data/processed/injected_template.csv")
+IN_FILES = [Path("data/processed/injected_khushi.csv"), Path("data/processed/injected_priya.csv")]
 OUT = Path("data/processed/injected_results.csv")
 API = "http://localhost:8000/check"
 
@@ -38,7 +38,7 @@ ap.add_argument("--cleanup", action="store_true")
 args = ap.parse_args()
 get_client(host="localhost", port=6333)
 
-rows = [r for r in csv.DictReader(IN.open(encoding="utf-8"))]
+rows = [r for p in IN_FILES for r in csv.DictReader(p.open(encoding="utf-8"))]
 results = []
 for r in rows:
     for kind, col in [("contradiction", "contra_text"), ("consistent", "consistent_text")]:

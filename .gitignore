@@ -21,3 +21,5 @@ nli/models/
 nli/checkpoints/
 data/processed/statements_2017_2022.csv
 models/
+nli/threshold_scores.csv
+*.snapshot
