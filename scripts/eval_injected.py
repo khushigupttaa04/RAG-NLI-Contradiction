@@ -45,7 +45,7 @@ for r in rows:
         text = (r[col] or "").strip()
         if not text:
             continue
-        sid = f"inj-{r['case_id']}-{kind[:3]}"
+        sid = f"inj-{r['case_id']}-{kind}"
         out = check({"source_id": sid, "profile_id": r["profile_id"],
                      "text": text, "posted_at": r["new_posted_at"]})
         retrieved = [h[3] for h in retrieve(r["profile_id"], text, to_ts(r["new_posted_at"]))]
