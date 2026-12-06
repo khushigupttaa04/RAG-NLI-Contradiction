@@ -1,4 +1,8 @@
 services:
+  dashboard:
+    build: ./dashboard
+    ports: ["3000:80"]
+    depends_on: [api]
   postgres:
     image: postgres:16
     env_file: .env
