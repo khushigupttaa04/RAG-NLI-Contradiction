@@ -1,0 +1,33 @@
+:root { --blue: #46b0fa; --ink: #1f1f1f; --line: #dde6ee; --red: #d93025; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, sans-serif; color: var(--ink); background: #f6f9fc; }
+header { display: flex; align-items: center; gap: 24px; padding: 14px 28px; background: #fff; border-bottom: 3px solid var(--blue); }
+header h1 { margin: 0; font-size: 20px; color: var(--blue); }
+nav button, .bar button { background: none; border: 0; font-size: 15px; cursor: pointer; padding: 6px 10px; border-radius: 6px; }
+nav button.on { background: var(--blue); color: #fff; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+.bar { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; align-items: center; }
+input, select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.card { text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.card:hover { border-color: var(--blue); }
+.card small { color: #666; }
+.chart { display: flex; align-items: flex-end; gap: 2px; height: 120px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; overflow-x: auto; }
+.chart div { flex: 0 0 8px; background: var(--blue); border-radius: 2px 2px 0 0; }
+.post { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
+.post small { color: #666; }
+.post p { margin: 4px 0 0; }
+.flag { background: #fff; border: 1px solid var(--line); border-left: 5px solid #f0a030; border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+.flag.confirmed { border-left-color: var(--red); }
+.flag.dismissed { border-left-color: #aaa; opacity: 0.7; }
+.head { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.tag { font-size: 13px; background: #fff4e0; padding: 3px 10px; border-radius: 12px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pair > div { background: #f2f8fd; border-radius: 8px; padding: 10px 12px; }
+.pair small { color: #555; font-weight: bold; }
+.meta { margin-top: 10px; color: #444; font-size: 14px; }
+.actions { margin-top: 10px; display: flex; gap: 8px; }
+.actions button { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--blue); background: var(--blue); color: #fff; cursor: pointer; }
+.actions button.ghost { background: #fff; color: var(--ink); border-color: var(--line); }
+.err { color: var(--red); } .warn { background: #fff4e0; padding: 8px 12px; border-radius: 6px; }
+.back { margin-bottom: 12px; color: var(--blue); cursor: pointer; background: none; border: 0; font-size: 15px; padding: 0; }
