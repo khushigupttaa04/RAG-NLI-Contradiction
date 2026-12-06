@@ -33,8 +33,9 @@ pip install -r api/requirements.txt
 
 ## 3. Get the NLI model (Kaggle)
 
-The fine-tuned weights are not in git. Download them from the Kaggle notebook's **Output** tab
-and unzip so the folder looks like this:
+The fine-tuned weights are not in git. Open the Kaggle notebook
+[hard-negatives-mnli](https://www.kaggle.com/code/khushigupttaa09/hard-negatives-mnli),
+download `nli-hn-model.zip` (about 462 MB) from its **Output** tab, and unzip it so the folder looks like this:
 
 ```
 models/nli-hn-model/
@@ -42,6 +43,8 @@ models/nli-hn-model/
   model.safetensors
   tokenizer.json (and other tokenizer files)
 ```
+
+Check it with `python nli/classify.py`: it should load the model and print a label for each sample pair.
 
 ## 4. Start everything
 
@@ -79,6 +82,7 @@ Flags then appear in the dashboard, where you can **Confirm** or **Dismiss** eac
 |--------|---------|
 | `nli/choose_threshold.py` | false-alarm vs recall at each threshold on the hard-negative test set |
 | `scripts/eval_injected.py --cleanup` | end-to-end recall on hand-written injected contradictions |
+| `scripts/eval_baseline.py` | same test against random earlier posts (no-retrieval baseline) and the true earlier tweet (oracle), at thresholds 0.5 / 0.7 / 0.9 |
 | `scripts/adjudicate.py list/merge` | resolve labelling disagreements into `label_pairs_gold.csv` |
 
 ## Key results
@@ -90,6 +94,8 @@ Flags then appear in the dashboard, where you can **Confirm** or **Dismiss** eac
 | MNLI accuracy | 84.5% |
 | False alarm rate at threshold 0.9 | 0.68% |
 | Inter-annotator agreement | κ = 0.756 |
+| Injected test, end-to-end recall at 0.9 | 8.3% (18.3% at 0.7); random-retrieval baseline 0% |
+| False alarms on consistent controls | 1.7% |
 
 ## Repo layout
 
