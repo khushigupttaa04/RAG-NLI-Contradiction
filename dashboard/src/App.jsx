@@ -91,11 +91,11 @@ function Profile({ id, back }) {
   );
 }
 
-function FlagCard({ f, review }) {
+function FlagCard({ f, review, name }) {
   const label = f.status === "confirmed" ? "Confirmed contradiction" : f.status === "dismissed" ? "Dismissed" : "Possible contradiction";
   return (
     <div className={"flag " + f.status}>
-      <div className="head"><b>{f.profile_id}</b><span className="tag">{label}</span></div>
+      <div className="head"><b>{name || f.profile_id}</b><span className="tag">{label}</span></div>
       <div className="pair">
         <div><small>EARLIER · {day(f.earlier.posted_at)}</small><p>{f.earlier.text}</p></div>
         <div><small>NEW · {day(f.new.posted_at)}</small><p>{f.new.text}</p></div>
@@ -118,6 +118,13 @@ function Flags() {
   const [minConf, setMinConf] = useState(0.9);
   const [data, setData] = useState({ total: 0, items: [] });
   const [mock, setMock] = useState(false);
+  const [names, setNames] = useState({});
+
+  // profile_id -> display name, e.g. "ted_cruz" -> "Ted Cruz"
+  useEffect(() => {
+    api("/profiles").then((ps) => setNames(Object.fromEntries(ps.map((p) => [p.profile_id, p.name])))).catch(() => {});
+  }, []);
+
   useEffect(() => {
     const p = new URLSearchParams({ limit: "50", min_confidence: String(minConf) });
     if (status) p.set("status", status);
@@ -127,6 +134,7 @@ function Flags() {
       setMock(true);
     });
   }, [status, minConf]);
+
   const review = async (f, s) => {
     let upd;
     if (mock) upd = { ...f, status: s, reviewed_at: new Date().toISOString() };
@@ -135,8 +143,16 @@ function Flags() {
         upd = await api(`/flags/${f.flag_id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: s }) });
       } catch { alert("Could not save the decision. Try again."); return; }
     }
-    setData((d) => ({ ...d, items: d.items.map((x) => (x.flag_id === f.flag_id ? upd : x)) }));
+    // If the card no longer matches the filter (e.g. confirmed while viewing "Unreviewed"),
+    // remove it and lower the count; otherwise just update it in place.
+    setData((d) => {
+      const stillShown = !status || upd.status === status;
+      return stillShown
+        ? { ...d, items: d.items.map((x) => (x.flag_id === f.flag_id ? upd : x)) }
+        : { total: Math.max(0, d.total - 1), items: d.items.filter((x) => x.flag_id !== f.flag_id) };
+    });
   };
+
   return (
     <div>
       <div className="bar">
@@ -149,7 +165,7 @@ function Flags() {
       </div>
       {mock && <p className="warn">Showing sample data: /flags is not live yet.</p>}
       {data.items.length === 0 && <p>No flags match these filters.</p>}
-      {data.items.map((f) => <FlagCard key={f.flag_id} f={f} review={review} />)}
+      {data.items.map((f) => <FlagCard key={f.flag_id} f={f} review={review} name={names[f.profile_id]} />)}
     </div>
   );
 }
