@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 import logging
 from rag.store import index_statement
 from rag.routes import router as profiles_router
+from check import router as check_router, create_flags_table
 
 logger = logging.getLogger("api")
 DATABASE_URL = os.getenv(
@@ -17,6 +18,7 @@ DATABASE_URL = os.getenv(
 engine = create_engine(DATABASE_URL)
 app = FastAPI(title="RAG-NLI Contradiction API")
 app.include_router(profiles_router)
+app.include_router(check_router)
 
 class StatementIn(BaseModel):
     source_id: str
@@ -44,6 +46,7 @@ def create_table():
             CREATE INDEX IF NOT EXISTS idx_statements_profile_time
                 ON statements (profile_id, posted_at)
         """))
+    create_flags_table()
 
 
 @app.get("/health")

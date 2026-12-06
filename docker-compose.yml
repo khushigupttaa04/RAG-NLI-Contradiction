@@ -32,6 +32,9 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - QDRANT_HOST=qdrant
+      - NLI_MODEL_PATH=/models/nli-hn-model
+    volumes:
+      - ./models:/models:ro
     ports:
       - "8000:8000"
     depends_on:
